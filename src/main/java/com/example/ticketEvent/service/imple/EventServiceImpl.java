@@ -1,20 +1,37 @@
 package com.example.ticketEvent.service.imple;
 
+import java.time.LocalDateTime;
+import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.example.ticketEvent.domain.CreateEventRequest;
 import com.example.ticketEvent.domain.UpdateEventRequest;
+import com.example.ticketEvent.domain.UpdateTicketTypeRequest;
+import com.example.ticketEvent.domain.entities.Event;
+import com.example.ticketEvent.domain.entities.EventStatus;
+import com.example.ticketEvent.domain.entities.TicketEventStatus;
+import com.example.ticketEvent.domain.entities.TicketType;
+import com.example.ticketEvent.domain.entities.User;
+import com.example.ticketEvent.exceptions.EventNotFoundException;
+import com.example.ticketEvent.exceptions.TicketTypeNotFoundException;
+import com.example.ticketEvent.exceptions.UpdateEventException;
+import com.example.ticketEvent.exceptions.UserNotFoundException;
 import com.example.ticketEvent.repositories.EventRepository;
+import com.example.ticketEvent.repositories.TicketRepository;
 import com.example.ticketEvent.repositories.UserRepository;
 import com.example.ticketEvent.service.EventService;
-import com.example.ticketEvent.domain.entities.*;
 
 import lombok.RequiredArgsConstructor;
 
@@ -22,18 +39,28 @@ import lombok.RequiredArgsConstructor;
 @Service
 public class EventServiceImpl implements EventService {
 
+    // Active statuses that count as sold/reserved tickets blocking event modifications
+    private static final Set<TicketEventStatus> ACTIVE_TICKET_STATUSES = EnumSet.of(TicketEventStatus.PURCHASED);
+
     private final UserRepository userRepository;
     private final EventRepository eventRepository;
+    private final TicketRepository ticketRepository;
 
-    @Override 
-    public Event createEvent(UUID organizerId , CreateEventRequest eventRequest){
-        
-        User organizer = userRepository.findById(organizerId).orElseThrow(()-> new UsernameNotFoundException
-        ( String.format("User with the ID '%s' not found", organizerId)));
-       
+    @Override
+    @Transactional
+    public Event createEvent(UUID organizerId, CreateEventRequest eventRequest) {
+        validateEventSchedule(
+                eventRequest.getStart(),
+                eventRequest.getEnd(),
+                eventRequest.getSalesStart(),
+                eventRequest.getSalesEnd());
+
+        User organizer = userRepository.findById(organizerId).orElseThrow(() -> new UserNotFoundException(
+                String.format("User with the ID '%s' not found", organizerId)));
+
         Event eventCreate = new Event();
 
-       List<TicketType> ticketTypeCreatedList =  eventRequest.getTicketTypes().stream().map(ticketType-> {
+        List<TicketType> ticketTypeCreatedList = eventRequest.getTicketTypes().stream().map(ticketType -> {
             TicketType ticketTypeCreate = new TicketType();
             ticketTypeCreate.setName(ticketType.getName());
             ticketTypeCreate.setPrice(ticketType.getPrice());
@@ -41,11 +68,8 @@ public class EventServiceImpl implements EventService {
             ticketTypeCreate.setDescription(ticketType.getDescription());
             ticketTypeCreate.setEvent(eventCreate);
             return ticketTypeCreate;
-        }).toList();
-        
-        
-        
-        
+        }).collect(Collectors.toList());
+
         eventCreate.setName(eventRequest.getName());
         eventCreate.setOrganizer(organizer);
         eventCreate.setStart(eventRequest.getStart());
@@ -55,41 +79,46 @@ public class EventServiceImpl implements EventService {
         eventCreate.setSalesEnd(eventRequest.getSalesEnd());
         eventCreate.setStatus(eventRequest.getStatus());
         eventCreate.setTicketTypes(ticketTypeCreatedList);
-       
+
         return eventRepository.save(eventCreate);
-
-
     }
 
-    @Override 
-    public Page<Event> listEventByOrganizerId(UUID organizerId , Pageable pageable){
-
-        return eventRepository.findByOrganizerId(organizerId , pageable);
+    @Override
+    public Page<Event> listEventByOrganizerId(UUID organizerId, Pageable pageable) {
+        return eventRepository.findByOrganizerId(organizerId, pageable);
     }
 
-    @Override 
-    public Optional<Event> getEventById(UUID organizerId , UUID id){
+    @Override
+    public Optional<Event> getEventById(UUID organizerId, UUID id) {
         return eventRepository.findByIdAndOrganizerId(id, organizerId);
     }
 
     @Override
     @Transactional
-    public Event updateEventByOrganizer(UUID organizerId , UUID id , UpdateEventRequest updateEventRequest){
-        
-        if(null == updateEventRequest.getId()){
-            throw new EventNotFoundException(String.format("Event with id : '%s' not found", id));
-
+    public Event updateEventByOrganizer(UUID organizerId, UUID id, UpdateEventRequest updateEventRequest) {
+        if (updateEventRequest.getId() == null) {
+            throw new UpdateEventException("Event ID in request body is required");
         }
 
-        if(!updateEventRequest.getId().equals(id)){
-
-            throw new UpdateEventException(String.format("Event ID in request does not match the requested ID"));
+        if (!updateEventRequest.getId().equals(id)) {
+            throw new UpdateEventException("Event ID in request does not match the path ID");
         }
+
+        validateEventSchedule(
+                updateEventRequest.getStart(),
+                updateEventRequest.getEnd(),
+                updateEventRequest.getSalesStart(),
+                updateEventRequest.getSalesEnd());
 
         Event existingEvent = eventRepository.findByIdAndOrganizerId(id, organizerId)
-        .orElseThrow(()-> new EventNotFoundException(
-                                                      String.format("Event with id : '%s' not found", id)));
-        
+                .orElseThrow(() -> new EventNotFoundException(
+                        String.format("Event with id '%s' not found", id)));
+
+        // Block any modification once at least one active ticket exists for this event
+        if (ticketRepository.existsByTicketTypeEventIdAndStatusIn(id, ACTIVE_TICKET_STATUSES)) {
+            throw new UpdateEventException("Cannot update an event that already has active tickets");
+        }
+
         existingEvent.setName(updateEventRequest.getName());
         existingEvent.setStart(updateEventRequest.getStart());
         existingEvent.setEnd(updateEventRequest.getEnd());
@@ -98,45 +127,79 @@ public class EventServiceImpl implements EventService {
         existingEvent.setSalesEnd(updateEventRequest.getSalesEnd());
         existingEvent.setStatus(updateEventRequest.getStatus());
 
-       List<TicketType> updatedTicketTypes = updateEventRequest.getTicketTypes().stream().map(ticketTypeRequest -> {
-            TicketType existingTicketType = existingEvent.getTicketTypes().stream()
-                    .filter(ticketType -> ticketType.getId().equals(ticketTypeRequest.getId()))
-                    .findFirst()
-                    .orElseThrow(() -> new TicketTypeNotFoundException(
-                            String.format("Ticket type with id : '%s' not found", ticketTypeRequest.getId())));
+        Map<UUID, TicketType> existingById = existingEvent.getTicketTypes().stream()
+                .collect(Collectors.toMap(TicketType::getId, Function.identity()));
 
+        Set<UUID> seenRequestIds = new HashSet<>();
+        for (UpdateTicketTypeRequest ticketTypeRequest : updateEventRequest.getTicketTypes()) {
+            UUID ticketTypeId = ticketTypeRequest.getId();
+            if (!seenRequestIds.add(ticketTypeId)) {
+                throw new UpdateEventException(
+                        String.format("Duplicate ticket type ID '%s' in request", ticketTypeId));
+            }
+
+            TicketType existingTicketType = existingById.get(ticketTypeId);
+            if (existingTicketType == null) {
+                throw new TicketTypeNotFoundException(
+                        String.format("Ticket type with id '%s' not found in event '%s'", ticketTypeId, id));
+            }
+
+            // Update fields in place instead of clearing the collection to avoid accidental orphan deletion
             existingTicketType.setName(ticketTypeRequest.getName());
             existingTicketType.setPrice(ticketTypeRequest.getPrice());
             existingTicketType.setTotalAvailable(ticketTypeRequest.getTotalAvailable());
             existingTicketType.setDescription(ticketTypeRequest.getDescription());
-            existingTicketType.setEvent(existingEvent);
-            return existingTicketType;
-        }).collect(Collectors.toList());
-
-        existingEvent.setTicketTypes(updatedTicketTypes);
+        }
 
         return eventRepository.save(existingEvent);
     }
 
-    @Override 
-    public void deleteEventByOrganizer(UUID organizerId , UUID id){
-        
-        eventRepository.findByIdAndOrganizerId(id, organizerId).ifPresent(eventRepository::delete);
+    @Override
+    @Transactional
+    public void deleteEventByOrganizer(UUID organizerId, UUID id) {
+        Event existingEvent = eventRepository.findByIdAndOrganizerId(id, organizerId)
+                .orElseThrow(() -> new EventNotFoundException(
+                        String.format("Event with id '%s' not found", id)));
+
+        // Prevent cascade-deleting sold tickets when an event already has active tickets
+        if (ticketRepository.existsByTicketTypeEventIdAndStatusIn(id, ACTIVE_TICKET_STATUSES)) {
+            throw new UpdateEventException("Cannot delete an event that already has active tickets");
+        }
+
+        eventRepository.delete(existingEvent);
     }
 
-    @Override 
-    public Page<Event> listPublishedEvents(Pageable pageable){
-        return eventRepository.findByStatus(EventStatus.PUBLISHED , pageable);
+    @Override
+    public Page<Event> listPublishedEvents(Pageable pageable) {
+        return eventRepository.findByStatus(EventStatus.PUBLISHED, pageable);
     }
 
-    @Override 
-    public Optional<Event> getPublishedEventById(UUID eventId){
+    @Override
+    public Optional<Event> getPublishedEventById(UUID eventId) {
         return eventRepository.findByIdAndStatus(eventId, EventStatus.PUBLISHED);
     }
 
-    @Override 
+    @Override
     public Page<Event> searchEvent(String searchTerm, Pageable pageable) {
-        
         return eventRepository.searchEvents(searchTerm, pageable);
+    }
+
+    private void validateEventSchedule(
+            LocalDateTime start,
+            LocalDateTime end,
+            LocalDateTime salesStart,
+            LocalDateTime salesEnd) {
+        if (start == null || end == null || salesStart == null || salesEnd == null) {
+            throw new IllegalArgumentException("Event start, end, salesStart, and salesEnd are required");
+        }
+        if (!start.isBefore(end)) {
+            throw new IllegalArgumentException("Event start date must be before end date");
+        }
+        if (!salesStart.isBefore(salesEnd)) {
+            throw new IllegalArgumentException("Sales start date must be before sales end date");
+        }
+        if (salesEnd.isAfter(end)) {
+            throw new IllegalArgumentException("Sales end date must not be after event end date");
+        }
     }
 }

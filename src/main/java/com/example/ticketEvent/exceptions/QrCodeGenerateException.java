@@ -1,7 +1,7 @@
-package com.example.ticketEvent.config;
+package com.example.ticketEvent.exceptions;
 
-public class QrCodeGenerateException extends RuntimeException {
-    
+public class QrCodeGenerateException extends TicketEventException {
+
     public QrCodeGenerateException() {
         super();
     }

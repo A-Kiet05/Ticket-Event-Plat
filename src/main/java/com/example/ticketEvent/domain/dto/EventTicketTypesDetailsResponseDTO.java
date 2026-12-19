@@ -1,15 +1,16 @@
+package com.example.ticketEvent.domain.dto;
 
-
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-@Data 
-@AllArgsConstructor 
+@Data
+@AllArgsConstructor
 @NoArgsConstructor
-public class EventTicketTypesDetailsResponseDTO{
+public class EventTicketTypesDetailsResponseDTO {
 
     private UUID id;
     private String name;
@@ -19,4 +20,4 @@ public class EventTicketTypesDetailsResponseDTO{
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
-} 
+}

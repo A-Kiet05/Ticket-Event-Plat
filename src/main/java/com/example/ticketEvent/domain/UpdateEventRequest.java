@@ -3,6 +3,7 @@ package com.example.ticketEvent.domain;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import com.example.ticketEvent.domain.entities.EventStatus;
 import com.example.ticketEvent.domain.entities.User;
@@ -11,11 +12,11 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-@Data 
-@NoArgsConstructor 
-@AllArgsConstructor 
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
 public class UpdateEventRequest {
-    
+
     private UUID id;
     private String name;
     private LocalDateTime start;
@@ -25,5 +26,5 @@ public class UpdateEventRequest {
     private LocalDateTime salesEnd;
     private EventStatus status;
     private User organizer;
-    private List<UpdateTicketTypeRequest> ticketTypes= new ArrayList<>();
+    private List<UpdateTicketTypeRequest> ticketTypes = new ArrayList<>();
 }

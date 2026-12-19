@@ -1,7 +1,11 @@
 package com.example.ticketEvent.service;
 
+import java.util.UUID;
+
+import com.example.ticketEvent.domain.entities.Ticket;
+
 public interface TicketTypeService {
-    // Define methods related to ticket operations here
-    public Ticket purchaseTicket(UUID userId , UUID ticketTypeId );
-    
+
+    Ticket purchaseTicket(UUID userId, UUID eventId, UUID ticketTypeId);
+
 }

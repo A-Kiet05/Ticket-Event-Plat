@@ -1,10 +1,15 @@
+package com.example.ticketEvent.config;
 
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import com.google.zxing.qrcode.QRCodeWriter;
 
 @Configuration
 public class QrCodeConfig {
-    
+
     @Bean
-    public QrCodeWriter qrCodeWriter() {
-        return new QrCodeWriter();
+    public QRCodeWriter qrCodeWriter() {
+        return new QRCodeWriter();
     }
 }

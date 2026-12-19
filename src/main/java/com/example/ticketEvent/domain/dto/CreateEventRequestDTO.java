@@ -21,15 +21,19 @@ public class CreateEventRequestDTO {
   @NotBlank(message = "Event name is required")
   private String name;
 
+  @NotNull(message = "Start date is required")
   private LocalDateTime start;
 
+  @NotNull(message = "End date is required")
   private LocalDateTime end;
 
   @NotBlank(message = "Venue information is required")
   private String venue;
 
+  @NotNull(message = "Sales start date is required")
   private LocalDateTime salesStart;
 
+  @NotNull(message = "Sales end date is required")
   private LocalDateTime salesEnd;
 
   @NotNull(message = "Event status must be provided")
