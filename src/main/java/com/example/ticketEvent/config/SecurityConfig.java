@@ -13,7 +13,9 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -37,6 +39,11 @@ public class SecurityConfig {
             JwtAuthenticationConverter jwtAuthenticationConverter,
             ObjectMapper objectMapper) throws Exception {
 
+        AuthenticationEntryPoint authEntryPoint = (request, response, authException) ->
+                writeErrorResponse(response, objectMapper, HttpStatus.UNAUTHORIZED, "Authentication is required.");
+        AccessDeniedHandler accessDeniedHandler = (request, response, accessDeniedException) ->
+                writeErrorResponse(response, objectMapper, HttpStatus.FORBIDDEN, "You do not have permission to access this resource.");
+
         http
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(authorize -> authorize
@@ -52,11 +59,12 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex
-                        .authenticationEntryPoint((request, response, authException) ->
-                                writeErrorResponse(response, objectMapper, HttpStatus.UNAUTHORIZED, "Authentication is required."))
-                        .accessDeniedHandler((request, response, accessDeniedException) ->
-                                writeErrorResponse(response, objectMapper, HttpStatus.FORBIDDEN, "You do not have permission to access this resource.")))
+                        .authenticationEntryPoint(authEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
+                // Also wire custom JSON ErrorDTO handlers into OAuth2 Resource Server so live Bearer token 401/403 return ErrorDTO
                 .oauth2ResourceServer(oauth2 -> oauth2
+                        .authenticationEntryPoint(authEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
                 .addFilterAfter(userProvisioningFilter, BearerTokenAuthenticationFilter.class);
 
