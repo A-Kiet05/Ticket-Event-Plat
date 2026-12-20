@@ -26,6 +26,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import com.example.ticketEvent.domain.dto.CreateEventRequestDTO;
 import com.example.ticketEvent.domain.dto.CreateTicketTypeRequestDTO;
+import com.example.ticketEvent.domain.dto.PurchaseTicketRequestDTO;
 import com.example.ticketEvent.domain.dto.TicketValidationRequestDTO;
 import com.example.ticketEvent.domain.dto.UpdateEventRequestDTO;
 import com.example.ticketEvent.domain.dto.UpdateTicketTypeRequestDTO;
@@ -166,7 +167,7 @@ class TicketEventIntegrationTests {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").isNotEmpty());
 
-        // Attendee purchases ticket -> 201 Created with ticket details
+        // Attendee purchases 1 ticket with empty body (defaults to quantity=1) -> 201 Created
         MvcResult purchaseResult = mockMvc.perform(post("/api/v1/published-events/{eventId}/ticket-types/{ticketTypeId}/purchase", eventId, ticketTypeId)
                 .with(jwt().jwt(j -> j
                         .subject(attendeeId.toString())
@@ -174,12 +175,32 @@ class TicketEventIntegrationTests {
                         .claim("email", "buyer@example.com"))
                         .authorities(new SimpleGrantedAuthority("ROLE_ATTENDEE"))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("PURCHASED"))
-                .andExpect(jsonPath("$.eventName").value("Spring Rock Fest 2"))
+                .andExpect(jsonPath("$.quantity").value(1))
+                .andExpect(jsonPath("$.tickets", hasSize(1)))
+                .andExpect(jsonPath("$.tickets[0].status").value("PURCHASED"))
+                .andExpect(jsonPath("$.tickets[0].eventName").value("Spring Rock Fest 2"))
                 .andReturn();
 
         UUID ticketId = UUID.fromString(objectMapper.readTree(purchaseResult.getResponse().getContentAsString())
-                .get("id").asText());
+                .get("tickets").get(0).get("id").asText());
+
+        // Quantity > 10 returns 400 validation ErrorDTO
+        mockMvc.perform(post("/api/v1/published-events/{eventId}/ticket-types/{ticketTypeId}/purchase", eventId, ticketTypeId)
+                .with(jwt().jwt(j -> j.subject(attendeeId.toString()))
+                        .authorities(new SimpleGrantedAuthority("ROLE_ATTENDEE")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new PurchaseTicketRequestDTO(11))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").isNotEmpty());
+
+        // Only 1 ticket remains out of 2 -> requesting quantity=2 must fail atomically with 409 Conflict
+        mockMvc.perform(post("/api/v1/published-events/{eventId}/ticket-types/{ticketTypeId}/purchase", eventId, ticketTypeId)
+                .with(jwt().jwt(j -> j.subject(attendeeId.toString()))
+                        .authorities(new SimpleGrantedAuthority("ROLE_ATTENDEE")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new PurchaseTicketRequestDTO(2))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").isNotEmpty());
 
         // Mismatched eventId & ticketTypeId returns 404
         mockMvc.perform(post("/api/v1/published-events/{eventId}/ticket-types/{ticketTypeId}/purchase", UUID.randomUUID(), ticketTypeId)

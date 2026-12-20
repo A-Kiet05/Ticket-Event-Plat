@@ -3,6 +3,7 @@ package com.example.ticketEvent.controller;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -27,6 +28,8 @@ import com.example.ticketEvent.exceptions.TicketTypeNotFoundException;
 import com.example.ticketEvent.exceptions.UpdateEventException;
 import com.example.ticketEvent.exceptions.UserNotFoundException;
 
+import jakarta.persistence.LockTimeoutException;
+import jakarta.persistence.PessimisticLockException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 
@@ -95,6 +98,16 @@ public class GlobalHandleException {
     public ResponseEntity<ErrorDTO> handleUpdateEventException(UpdateEventException ex) {
         log.warn("Event state conflict: {}", ex.getMessage());
         return buildError(HttpStatus.CONFLICT, "Cannot modify event: " + ex.getMessage());
+    }
+
+    @ExceptionHandler({
+            PessimisticLockingFailureException.class,
+            LockTimeoutException.class,
+            PessimisticLockException.class
+    })
+    public ResponseEntity<ErrorDTO> handleLockingFailure(Exception ex) {
+        log.warn("Concurrent lock contention: {}", ex.getMessage());
+        return buildError(HttpStatus.CONFLICT, "High booking contention right now. Please try again.");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

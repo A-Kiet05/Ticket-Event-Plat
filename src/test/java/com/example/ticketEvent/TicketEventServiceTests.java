@@ -6,8 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import org.mockito.InOrder;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -214,30 +218,40 @@ class TicketEventServiceTests {
                 .event(publishedEvent)
                 .name("GA")
                 .price(50.0)
-                .totalAvailable(1)
+                .totalAvailable(5)
                 .build();
 
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdWithLock(userId)).thenReturn(Optional.of(user));
         when(ticketTypeRepository.findByIdAndEventIdWithLock(ticketTypeId, eventId)).thenReturn(Optional.of(ticketType));
         when(ticketRepository.countByTicketTypeEventIdAndPurchaserIdAndStatusIn(eq(eventId), eq(userId), any(Collection.class)))
                 .thenReturn(0);
         when(ticketRepository.countByTicketTypeIdAndStatusIn(eq(ticketTypeId), any(Collection.class))).thenReturn(0);
         when(ticketRepository.save(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        Ticket purchased = ticketTypeService.purchaseTicket(userId, eventId, ticketTypeId);
-        assertEquals(TicketEventStatus.PURCHASED, purchased.getStatus());
-        assertEquals(user, purchased.getPurchaser());
-        verify(qrCodeService).generateQrCode(any(Ticket.class));
+        // Atomic multi-ticket purchase with deterministic lock order (User -> TicketType)
+        List<Ticket> batch = ticketTypeService.purchaseTickets(userId, eventId, ticketTypeId, 3);
+        assertEquals(3, batch.size());
+        assertEquals(TicketEventStatus.PURCHASED, batch.get(0).getStatus());
+        assertEquals(user, batch.get(0).getPurchaser());
+        verify(qrCodeService, times(3)).generateQrCode(any(Ticket.class));
 
-        // Sold out check
-        when(ticketRepository.countByTicketTypeIdAndStatusIn(eq(ticketTypeId), any(Collection.class))).thenReturn(1);
-        assertThrows(TicketSoldOutException.class, () -> ticketTypeService.purchaseTicket(userId, eventId, ticketTypeId));
+        InOrder lockOrder = inOrder(userRepository, ticketTypeRepository);
+        lockOrder.verify(userRepository).findByIdWithLock(userId);
+        lockOrder.verify(ticketTypeRepository).findByIdAndEventIdWithLock(ticketTypeId, eventId);
 
-        // Per-user max 10 tickets per event check
+        // Invalid quantity bounds rejected before touching locks
+        assertThrows(IllegalArgumentException.class, () -> ticketTypeService.purchaseTickets(userId, eventId, ticketTypeId, 0));
+        assertThrows(IllegalArgumentException.class, () -> ticketTypeService.purchaseTickets(userId, eventId, ticketTypeId, 11));
+
+        // Atomic insufficient stock check: 3 already sold out of 5 -> requesting 3 fails (not partial)
+        when(ticketRepository.countByTicketTypeIdAndStatusIn(eq(ticketTypeId), any(Collection.class))).thenReturn(3);
+        assertThrows(TicketSoldOutException.class, () -> ticketTypeService.purchaseTickets(userId, eventId, ticketTypeId, 3));
+
+        // Per-user max 10 tickets per event check: 8 active + 3 requested > 10
         when(ticketRepository.countByTicketTypeEventIdAndPurchaserIdAndStatusIn(eq(eventId), eq(userId), any(Collection.class)))
-                .thenReturn(TicketTypeServiceImpl.MAX_TICKETS_PER_USER_PER_EVENT);
+                .thenReturn(8);
         assertThrows(TicketLimitExceededException.class,
-                () -> ticketTypeService.purchaseTicket(userId, eventId, ticketTypeId));
+                () -> ticketTypeService.purchaseTickets(userId, eventId, ticketTypeId, 3));
 
         // Draft event rejected
         publishedEvent.setStatus(EventStatus.DRAFT);

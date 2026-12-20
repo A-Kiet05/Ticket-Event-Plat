@@ -1,11 +1,14 @@
 package com.example.ticketEvent.service.imple;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.ticketEvent.domain.entities.Event;
@@ -34,6 +37,7 @@ public class TicketTypeServiceImpl implements TicketTypeService {
     public static final int MAX_TICKETS_PER_USER_PER_EVENT = 10;
 
     // Only active tickets consume inventory and count toward a user's per-event limit
+    // (CANCELLED and EXPIRED are excluded; Round 3 will add HELD here)
     private static final Set<TicketEventStatus> ACTIVE_TICKET_STATUSES = EnumSet.of(TicketEventStatus.PURCHASED);
 
     private final UserRepository userRepository;
@@ -42,14 +46,26 @@ public class TicketTypeServiceImpl implements TicketTypeService {
     private final QrCodeService qrCodeService;
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Ticket purchaseTicket(UUID userId, UUID eventId, UUID ticketTypeId) {
+        return purchaseTickets(userId, eventId, ticketTypeId, 1).get(0);
+    }
 
-        User user = userRepository.findById(userId)
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public List<Ticket> purchaseTickets(UUID userId, UUID eventId, UUID ticketTypeId, int quantity) {
+        if (quantity < 1 || quantity > MAX_TICKETS_PER_USER_PER_EVENT) {
+            throw new IllegalArgumentException(
+                    String.format("Quantity must be between 1 and %d", MAX_TICKETS_PER_USER_PER_EVENT));
+        }
+
+        // Deterministic lock hierarchy (User -> TicketType) prevents deadlocks while strictly enforcing:
+        // 1) per-user 10-ticket/event quota even across parallel requests for different ticket types
+        // 2) zero overselling per ticket type under READ_COMMITTED (avoids MySQL REPEATABLE READ stale COUNT)
+        User user = userRepository.findByIdWithLock(userId)
                 .orElseThrow(() -> new UserNotFoundException(
                         String.format("User with ID '%s' was not found", userId)));
 
-        // Pessimistic write lock serializes concurrent purchases for the same ticket type
         TicketType ticketType = ticketTypeRepository.findByIdAndEventIdWithLock(ticketTypeId, eventId)
                 .orElseThrow(() -> new TicketTypeNotFoundException(
                         String.format("Ticket type with ID '%s' was not found for event '%s'", ticketTypeId, eventId)));
@@ -66,25 +82,30 @@ public class TicketTypeServiceImpl implements TicketTypeService {
 
         int userActiveTickets = ticketRepository.countByTicketTypeEventIdAndPurchaserIdAndStatusIn(
                 eventId, userId, ACTIVE_TICKET_STATUSES);
-        if (userActiveTickets + 1 > MAX_TICKETS_PER_USER_PER_EVENT) {
+        if (userActiveTickets + quantity > MAX_TICKETS_PER_USER_PER_EVENT) {
             throw new TicketLimitExceededException(
                     String.format("Each user can hold at most %d active tickets per event", MAX_TICKETS_PER_USER_PER_EVENT));
         }
 
         int activeTickets = ticketRepository.countByTicketTypeIdAndStatusIn(ticketTypeId, ACTIVE_TICKET_STATUSES);
         Integer availableTickets = ticketType.getTotalAvailable();
-        if (availableTickets != null && activeTickets + 1 > availableTickets) {
-            throw new TicketSoldOutException("No more tickets available for this ticket type");
+        // Atomic all-or-nothing check: reject the whole batch if remaining inventory cannot satisfy quantity
+        if (availableTickets != null && activeTickets + quantity > availableTickets) {
+            throw new TicketSoldOutException("Not enough tickets available for the requested quantity");
         }
 
-        Ticket ticket = new Ticket();
-        ticket.setPurchaser(user);
-        ticket.setTicketType(ticketType);
-        ticket.setStatus(TicketEventStatus.PURCHASED);
+        List<Ticket> purchasedTickets = new ArrayList<>(quantity);
+        for (int i = 0; i < quantity; i++) {
+            Ticket ticket = new Ticket();
+            ticket.setPurchaser(user);
+            ticket.setTicketType(ticketType);
+            ticket.setStatus(TicketEventStatus.PURCHASED);
 
-        Ticket savedTicket = ticketRepository.save(ticket);
-        qrCodeService.generateQrCode(savedTicket);
+            Ticket savedTicket = ticketRepository.save(ticket);
+            qrCodeService.generateQrCode(savedTicket);
+            purchasedTickets.add(savedTicket);
+        }
 
-        return savedTicket;
+        return purchasedTickets;
     }
 }
