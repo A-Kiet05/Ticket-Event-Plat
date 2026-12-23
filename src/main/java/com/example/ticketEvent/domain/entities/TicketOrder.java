@@ -51,7 +51,8 @@ public class TicketOrder {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "status", nullable = false)
+    // Explicit VARCHAR avoids Hibernate 6 MySQL ENUM columns that ddl-auto=update cannot alter when enum values grow
+    @Column(name = "status", nullable = false, columnDefinition = "VARCHAR(32)")
     @Enumerated(EnumType.STRING)
     private OrderStatus status;
 
