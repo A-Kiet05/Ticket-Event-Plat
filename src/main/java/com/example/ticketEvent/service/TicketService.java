@@ -15,4 +15,6 @@ public interface TicketService {
     Optional<Ticket> getTicketById(UUID ticketId);
 
     Optional<Ticket> getTicketForUser(UUID userId, UUID ticketId);
+
+    Ticket cancelPurchasedTicket(UUID userId, UUID ticketId);
 }

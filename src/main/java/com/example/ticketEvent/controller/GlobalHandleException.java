@@ -18,8 +18,14 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.example.ticketEvent.domain.dto.ErrorDTO;
 import com.example.ticketEvent.exceptions.EventNotFoundException;
+import com.example.ticketEvent.exceptions.InvalidQrCodeException;
+import com.example.ticketEvent.exceptions.OrderExpiredException;
+import com.example.ticketEvent.exceptions.OrderNotFoundException;
+import com.example.ticketEvent.exceptions.OrderStateConflictException;
+import com.example.ticketEvent.exceptions.PaymentFailedException;
 import com.example.ticketEvent.exceptions.QrCodeGenerateException;
 import com.example.ticketEvent.exceptions.QrCodeNotFoundException;
+import com.example.ticketEvent.exceptions.TicketCancellationNotAllowedException;
 import com.example.ticketEvent.exceptions.TicketLimitExceededException;
 import com.example.ticketEvent.exceptions.TicketNotFoundException;
 import com.example.ticketEvent.exceptions.TicketPurchaseNotAllowedException;
@@ -67,6 +73,12 @@ public class GlobalHandleException {
         return buildError(HttpStatus.NOT_FOUND, "User not found.");
     }
 
+    @ExceptionHandler(OrderNotFoundException.class)
+    public ResponseEntity<ErrorDTO> handleOrderNotFoundException(OrderNotFoundException ex) {
+        log.warn("Order not found: {}", ex.getMessage());
+        return buildError(HttpStatus.NOT_FOUND, "Order not found.");
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorDTO> handleNoResourceFoundException(NoResourceFoundException ex) {
         log.warn("Resource not found: {}", ex.getResourcePath());
@@ -98,6 +110,46 @@ public class GlobalHandleException {
     public ResponseEntity<ErrorDTO> handleUpdateEventException(UpdateEventException ex) {
         log.warn("Event state conflict: {}", ex.getMessage());
         return buildError(HttpStatus.CONFLICT, "Cannot modify event: " + ex.getMessage());
+    }
+
+    @ExceptionHandler(OrderExpiredException.class)
+    public ResponseEntity<ErrorDTO> handleOrderExpiredException(OrderExpiredException ex) {
+        log.warn("Order hold expired: {}", ex.getMessage());
+        String message = (ex.getMessage() != null && !ex.getMessage().isBlank())
+                ? ex.getMessage()
+                : "Order hold has expired.";
+        return buildError(HttpStatus.CONFLICT, message);
+    }
+
+    @ExceptionHandler(OrderStateConflictException.class)
+    public ResponseEntity<ErrorDTO> handleOrderStateConflictException(OrderStateConflictException ex) {
+        log.warn("Order state conflict: {}", ex.getMessage());
+        return buildError(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(TicketCancellationNotAllowedException.class)
+    public ResponseEntity<ErrorDTO> handleTicketCancellationNotAllowedException(
+            TicketCancellationNotAllowedException ex) {
+        log.warn("Ticket cancellation not allowed: {}", ex.getMessage());
+        return buildError(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(PaymentFailedException.class)
+    public ResponseEntity<ErrorDTO> handlePaymentFailedException(PaymentFailedException ex) {
+        log.warn("Payment failed: {}", ex.getMessage());
+        String message = (ex.getMessage() != null && !ex.getMessage().isBlank())
+                ? ex.getMessage()
+                : "Payment could not be completed. Please try again while your hold is still active.";
+        return buildError(HttpStatus.PAYMENT_REQUIRED, message);
+    }
+
+    @ExceptionHandler(InvalidQrCodeException.class)
+    public ResponseEntity<ErrorDTO> handleInvalidQrCodeException(InvalidQrCodeException ex) {
+        log.warn("Invalid QR code payload: {}", ex.getMessage());
+        String message = (ex.getMessage() != null && !ex.getMessage().isBlank())
+                ? ex.getMessage()
+                : "Invalid QR code payload.";
+        return buildError(HttpStatus.BAD_REQUEST, message);
     }
 
     @ExceptionHandler({

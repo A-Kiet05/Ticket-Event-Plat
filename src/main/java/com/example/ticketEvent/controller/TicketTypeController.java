@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.ticketEvent.domain.dto.GetTicketResponseDTO;
 import com.example.ticketEvent.domain.dto.PurchaseTicketRequestDTO;
 import com.example.ticketEvent.domain.dto.PurchaseTicketResponseDTO;
-import com.example.ticketEvent.domain.entities.Ticket;
+import com.example.ticketEvent.domain.entities.TicketOrder;
 import com.example.ticketEvent.mappers.TicketMapper;
 import com.example.ticketEvent.service.TicketTypeService;
 import com.example.ticketEvent.ulti.JwtUtil;
@@ -41,13 +41,19 @@ public class TicketTypeController {
 
         int quantity = (request != null && request.getQuantity() != null) ? request.getQuantity() : 1;
         UUID userId = JwtUtil.parseUserId(jwt);
-        List<Ticket> purchasedTickets = ticketTypeService.purchaseTickets(userId, eventId, ticketTypeId, quantity);
-        List<GetTicketResponseDTO> ticketDtos = purchasedTickets.stream()
+        TicketOrder order = ticketTypeService.reserveTickets(userId, eventId, ticketTypeId, quantity);
+        List<GetTicketResponseDTO> ticketDtos = order.getTickets().stream()
                 .map(ticketMapper::toGetTicketResponseDTO)
                 .toList();
 
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(new PurchaseTicketResponseDTO(ticketDtos.size(), ticketDtos));
+                .body(new PurchaseTicketResponseDTO(
+                        order.getId(),
+                        order.getStatus(),
+                        order.getTotalAmount(),
+                        order.getHoldExpiresAt(),
+                        ticketDtos.size(),
+                        ticketDtos));
     }
 }
 

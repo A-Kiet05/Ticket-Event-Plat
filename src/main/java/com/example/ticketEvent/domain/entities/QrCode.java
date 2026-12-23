@@ -15,6 +15,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -25,7 +26,11 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "qr_codes")
+@Table(
+        name = "qr_codes",
+        indexes = {
+                @Index(name = "idx_qr_codes_ticket_status", columnList = "ticket_id, status")
+        })
 @EntityListeners(AuditingEntityListener.class)
 @Getter
 @Setter
@@ -44,6 +49,9 @@ public class QrCode {
 
     @Column(name = "value", columnDefinition = "TEXT", nullable = false)
     private String value;
+
+    @Column(name = "payload", length = 255)
+    private String payload;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "ticket_id")

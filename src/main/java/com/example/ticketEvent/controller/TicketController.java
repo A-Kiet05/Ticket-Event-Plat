@@ -11,11 +11,13 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.ticketEvent.domain.dto.GetTicketResponseDTO;
 import com.example.ticketEvent.domain.dto.ListTicketResponseDTO;
+import com.example.ticketEvent.domain.entities.Ticket;
 import com.example.ticketEvent.mappers.TicketMapper;
 import com.example.ticketEvent.service.QrCodeService;
 import com.example.ticketEvent.service.TicketService;
@@ -63,6 +65,14 @@ public class TicketController {
         return ResponseEntity.ok()
                 .headers(headers)
                 .body(qrCodeImage);
+    }
+
+    @PostMapping(path = "/{ticketId}/cancel")
+    public ResponseEntity<GetTicketResponseDTO> cancelPurchasedTicket(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID ticketId) {
+        Ticket cancelledTicket = ticketService.cancelPurchasedTicket(JwtUtil.parseUserId(jwt), ticketId);
+        return ResponseEntity.ok(ticketMapper.toGetTicketResponseDTO(cancelledTicket));
     }
 
 }

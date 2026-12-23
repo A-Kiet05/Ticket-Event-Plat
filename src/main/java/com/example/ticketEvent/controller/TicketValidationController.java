@@ -37,9 +37,17 @@ public class TicketValidationController {
         TicketValidationMethod ticketValidationMethod = ticketValidationRequestDto.getValidationMethod();
         TicketValidation ticketValidation;
         if (TicketValidationMethod.QR_CODE.equals(ticketValidationMethod)) {
-            ticketValidation = ticketValidationService.verifyByQrCodeId(staffId, ticketValidationRequestDto.getId());
+            String qrPayload = ticketValidationRequestDto.getQrPayload();
+            if (qrPayload == null || qrPayload.isBlank()) {
+                throw new IllegalArgumentException("QR payload is required for QR_CODE validation");
+            }
+            ticketValidation = ticketValidationService.verifyByQrPayload(staffId, qrPayload);
         } else {
-            ticketValidation = ticketValidationService.verifyByTicketId(staffId, ticketValidationRequestDto.getId());
+            UUID ticketId = ticketValidationRequestDto.getId();
+            if (ticketId == null) {
+                throw new IllegalArgumentException("Ticket ID is required for MANUAL validation");
+            }
+            ticketValidation = ticketValidationService.verifyByTicketId(staffId, ticketId);
         }
 
         return ResponseEntity.ok(ticketValidationMapper.getTicketValidationResponseDto(ticketValidation));

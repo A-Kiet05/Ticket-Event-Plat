@@ -15,7 +15,9 @@ import lombok.NoArgsConstructor;
 public class GetTicketResponseDTO {
 
     private UUID id;
+    private UUID orderId;
     private TicketEventStatus status;
+    private LocalDateTime holdExpiresAt;
     private Double price;
     private String description;
     private String eventVenue;

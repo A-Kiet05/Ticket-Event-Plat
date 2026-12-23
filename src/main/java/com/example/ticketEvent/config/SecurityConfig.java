@@ -52,6 +52,7 @@ public class SecurityConfig {
                         .hasRole("ATTENDEE")
                         .requestMatchers(HttpMethod.GET, "/api/v1/published-events/**").permitAll()
                         .requestMatchers("/api/v1/events/**").hasRole("ORGANIZER")
+                        .requestMatchers("/api/v1/orders/**").hasRole("ATTENDEE")
                         .requestMatchers("/api/v1/tickets/**").hasRole("ATTENDEE")
                         .requestMatchers("/api/v1/ticket-validations/**").hasRole("STAFF")
                         .anyRequest().authenticated())
@@ -76,7 +77,7 @@ public class SecurityConfig {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
         config.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

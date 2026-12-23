@@ -6,7 +6,7 @@ import com.example.ticketEvent.domain.entities.TicketValidation;
 
 public interface TicketValidationService {
 
-    TicketValidation verifyByQrCodeId(UUID staffId, UUID qrCodeId);
+    TicketValidation verifyByQrPayload(UUID staffId, String qrPayload);
 
     TicketValidation verifyByTicketId(UUID staffId, UUID ticketId);
 

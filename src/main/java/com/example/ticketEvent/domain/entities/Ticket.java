@@ -36,7 +36,9 @@ import lombok.Setter;
         name = "tickets",
         indexes = {
                 @Index(name = "idx_tickets_type_status", columnList = "ticket_type_id, status"),
-                @Index(name = "idx_tickets_purchaser_status", columnList = "purchaser_id, status")
+                @Index(name = "idx_tickets_purchaser_status", columnList = "purchaser_id, status"),
+                @Index(name = "idx_tickets_order_id", columnList = "order_id"),
+                @Index(name = "idx_tickets_status_hold_expires", columnList = "status, hold_expires_at")
         })
 @EntityListeners(AuditingEntityListener.class)
 @Getter
@@ -54,6 +56,13 @@ public class Ticket {
     @Column(name = "status", nullable = false)
     @Enumerated(EnumType.STRING)
     private TicketEventStatus status;
+
+    @Column(name = "hold_expires_at")
+    private LocalDateTime holdExpiresAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id")
+    private TicketOrder order;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "ticket_type_id")

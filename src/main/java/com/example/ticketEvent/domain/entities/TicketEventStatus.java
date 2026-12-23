@@ -1,6 +1,6 @@
 package com.example.ticketEvent.domain.entities;
 
-public enum TicketEventStatus{
-    
-    PURCHASED, CANCELLED, EXPIRED
+public enum TicketEventStatus {
+
+    HELD, PURCHASED, CANCELLED, EXPIRED
 }

@@ -1,7 +1,6 @@
 package com.example.ticketEvent.service.imple;
 
 import java.time.LocalDateTime;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +20,6 @@ import com.example.ticketEvent.domain.UpdateEventRequest;
 import com.example.ticketEvent.domain.UpdateTicketTypeRequest;
 import com.example.ticketEvent.domain.entities.Event;
 import com.example.ticketEvent.domain.entities.EventStatus;
-import com.example.ticketEvent.domain.entities.TicketEventStatus;
 import com.example.ticketEvent.domain.entities.TicketType;
 import com.example.ticketEvent.domain.entities.User;
 import com.example.ticketEvent.exceptions.EventNotFoundException;
@@ -29,6 +27,7 @@ import com.example.ticketEvent.exceptions.TicketTypeNotFoundException;
 import com.example.ticketEvent.exceptions.UpdateEventException;
 import com.example.ticketEvent.exceptions.UserNotFoundException;
 import com.example.ticketEvent.repositories.EventRepository;
+import com.example.ticketEvent.repositories.TicketOrderRepository;
 import com.example.ticketEvent.repositories.TicketRepository;
 import com.example.ticketEvent.repositories.UserRepository;
 import com.example.ticketEvent.service.EventService;
@@ -39,12 +38,10 @@ import lombok.RequiredArgsConstructor;
 @Service
 public class EventServiceImpl implements EventService {
 
-    // Active statuses that count as sold/reserved tickets blocking event modifications
-    private static final Set<TicketEventStatus> ACTIVE_TICKET_STATUSES = EnumSet.of(TicketEventStatus.PURCHASED);
-
     private final UserRepository userRepository;
     private final EventRepository eventRepository;
     private final TicketRepository ticketRepository;
+    private final TicketOrderRepository ticketOrderRepository;
 
     @Override
     @Transactional
@@ -114,8 +111,8 @@ public class EventServiceImpl implements EventService {
                 .orElseThrow(() -> new EventNotFoundException(
                         String.format("Event with id '%s' not found", id)));
 
-        // Block any modification once at least one active ticket exists for this event
-        if (ticketRepository.existsByTicketTypeEventIdAndStatusIn(id, ACTIVE_TICKET_STATUSES)) {
+        // Block any modification once at least one PURCHASED or unexpired HELD ticket exists for this event
+        if (ticketRepository.existsActiveTicketsForEvent(id, LocalDateTime.now())) {
             throw new UpdateEventException("Cannot update an event that already has active tickets");
         }
 
@@ -161,9 +158,12 @@ public class EventServiceImpl implements EventService {
                 .orElseThrow(() -> new EventNotFoundException(
                         String.format("Event with id '%s' not found", id)));
 
-        // Prevent cascade-deleting sold tickets when an event already has active tickets
-        if (ticketRepository.existsByTicketTypeEventIdAndStatusIn(id, ACTIVE_TICKET_STATUSES)) {
+        // Prevent cascade-deleting tickets or breaking foreign keys to historical order records
+        if (ticketRepository.existsActiveTicketsForEvent(id, LocalDateTime.now())) {
             throw new UpdateEventException("Cannot delete an event that already has active tickets");
+        }
+        if (ticketOrderRepository.existsByEventId(id)) {
+            throw new UpdateEventException("Cannot delete an event that has existing order history");
         }
 
         eventRepository.delete(existingEvent);
